@@ -1,0 +1,11 @@
+*.exe
+*.o
+*.obj
+csopesy-log.txt
+tests.exe
+csopesy-backing-store.txt
+test-backing-store.txt
+.vscode/
+.idea/
+MO1-SPECS.docx
+MO2-SPECS.docx
