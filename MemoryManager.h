@@ -10,6 +10,7 @@ struct PageTableEntry {
     bool valid = false;
     int frame = -1;
     bool dirty = false;
+    std::streamoff backingOffset = -1;
 };
 
 struct ProcessMemoryInfo {
@@ -67,8 +68,7 @@ public:
     uint64_t totalBytes() const { return m_totalBytes; }
     uint64_t pageCountFor(uint64_t sizeBytes) const;
 
-    // Flushes buffered backing-store writes. Called once per scheduler tick so
-    // eviction never performs synchronous disk I/O under the scheduler lock.
+    // Publishes buffered backing-store writes at the end of each tick.
     void flushBacking();
 
     MemoryStats stats() const;
@@ -95,12 +95,11 @@ private:
     int findFreeFrame() const;
     int selectVictim(uint64_t pid, uint64_t page) const;
     void evictFrame(int frame);
-    void loadPage(int frame, uint64_t pid, uint64_t page, uint64_t tick);
+    void loadPage(int frame, uint64_t pid, uint64_t page);
 
     void recordBacking(uint64_t pid, uint64_t page,
                        const std::vector<uint8_t>& bytes);
-    bool lookupBacking(uint64_t pid, uint64_t page,
-                       std::vector<uint8_t>& out) const;
+    void readBacking(std::streamoff offset, std::vector<uint8_t>& bytes);
 
     uint8_t readByte(uint64_t pid, uint64_t address) const;
     void writeByte(uint64_t pid, uint64_t address, uint8_t value);
@@ -108,17 +107,14 @@ private:
     uint64_t m_totalBytes = 0;
     uint64_t m_frameSize = 0;
     size_t m_frameCount = 0;
-    uint64_t m_tick = 0;
+    uint64_t m_accessOrder = 0;
     uint64_t m_pagedIn = 0;
     uint64_t m_pagedOut = 0;
 
     std::vector<Frame> m_frames;
     std::unordered_map<uint64_t, ProcessMemory> m_processes;
-    std::unordered_map<uint64_t,
-        std::unordered_map<uint64_t, std::vector<uint8_t>>> m_backing;
-
     std::string m_backingPath;
-    std::ofstream m_backingFile;
+    std::fstream m_backingFile;
     bool m_ok = false;
     std::string m_error;
 };

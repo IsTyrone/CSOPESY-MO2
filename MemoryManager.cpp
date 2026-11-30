@@ -1,8 +1,10 @@
 #include "MemoryManager.h"
 
 #include <algorithm>
+#include <charconv>
 #include <iomanip>
 #include <sstream>
+#include <stdexcept>
 #include <utility>
 
 namespace {
@@ -44,7 +46,8 @@ MemoryManager::MemoryManager(uint64_t totalBytes, uint64_t frameSize,
         frame.bytes.assign(static_cast<size_t>(m_frameSize), 0);
     }
 
-    m_backingFile.open(m_backingPath, std::ios::out | std::ios::trunc);
+    m_backingFile.open(m_backingPath,
+                       std::ios::in | std::ios::out | std::ios::trunc | std::ios::binary);
     if (!m_backingFile.is_open()) {
         m_error = "Could not create " + m_backingPath;
         return;
@@ -53,7 +56,10 @@ MemoryManager::MemoryManager(uint64_t totalBytes, uint64_t frameSize,
     m_backingFile << "# CSOPESY backing store\n";
     m_backingFile << "# pid page hex-bytes\n";
     m_backingFile.flush();
-
+    if (!m_backingFile) {
+        m_error = "Could not write " + m_backingPath;
+        return;
+    }
     m_ok = true;
 }
 
@@ -111,11 +117,10 @@ void MemoryManager::destroyProcess(uint64_t pid) {
     }
 
     m_processes.erase(it);
-    m_backing.erase(pid);
 
     if (m_backingFile.is_open()) {
+        m_backingFile.seekp(0, std::ios::end);
         m_backingFile << "# pid " << pid << " finished\n";
-        m_backingFile.flush();
     }
 }
 
@@ -182,41 +187,35 @@ void MemoryManager::evictFrame(int frame) {
     ++m_pagedOut;
 }
 
-void MemoryManager::loadPage(int frame, uint64_t pid, uint64_t page,
-                             uint64_t tick) {
+void MemoryManager::loadPage(int frame, uint64_t pid, uint64_t page) {
+    PageTableEntry& entry = *findPage(pid, page);
     Frame& slot = m_frames[static_cast<size_t>(frame)];
-    slot.bytes.assign(static_cast<size_t>(m_frameSize), 0);
-
-    std::vector<uint8_t> stored;
-    if (lookupBacking(pid, page, stored)) {
-        slot.bytes = std::move(stored);
+    if (entry.backingOffset >= 0) {
+        readBacking(entry.backingOffset, slot.bytes);
+    } else {
+        std::fill(slot.bytes.begin(), slot.bytes.end(), 0);
     }
 
     slot.used = true;
     slot.pid = pid;
     slot.page = page;
     slot.dirty = false;
-    slot.lastUsed = tick;
+    slot.lastUsed = ++m_accessOrder;
 
-    PageTableEntry* entry = findPage(pid, page);
-    if (entry) {
-        entry->valid = true;
-        entry->frame = frame;
-        entry->dirty = false;
-    }
+    entry.valid = true;
+    entry.frame = frame;
+    entry.dirty = false;
 
     ++m_pagedIn;
 }
 
-bool MemoryManager::ensurePage(uint64_t pid, uint64_t page, uint64_t tick) {
-    m_tick = tick;
-
+bool MemoryManager::ensurePage(uint64_t pid, uint64_t page, uint64_t /*tick*/) {
     PageTableEntry* entry = findPage(pid, page);
     if (!entry) return false;
     if (entry->valid) {
         if (entry->frame >= 0 &&
             static_cast<size_t>(entry->frame) < m_frames.size()) {
-            m_frames[static_cast<size_t>(entry->frame)].lastUsed = tick;
+            m_frames[static_cast<size_t>(entry->frame)].lastUsed = ++m_accessOrder;
         }
         return true;
     }
@@ -229,13 +228,16 @@ bool MemoryManager::ensurePage(uint64_t pid, uint64_t page, uint64_t tick) {
         evictFrame(frame);
     }
 
-    loadPage(frame, pid, page, tick);
+    loadPage(frame, pid, page);
     return true;
 }
 
 void MemoryManager::flushBacking() {
     if (m_backingFile.is_open()) {
         m_backingFile.flush();
+        if (!m_backingFile) {
+            throw std::runtime_error("Could not flush " + m_backingPath);
+        }
     }
 }
 
@@ -267,7 +269,7 @@ void MemoryManager::writeByte(uint64_t pid, uint64_t address, uint8_t value) {
 
     frame.bytes[static_cast<size_t>(offset)] = value;
     frame.dirty = true;
-    frame.lastUsed = m_tick;
+    frame.lastUsed = ++m_accessOrder;
     entry->dirty = true;
 }
 
@@ -326,23 +328,33 @@ bool MemoryManager::writeWordFaulting(uint64_t pid, uint64_t address,
 
 void MemoryManager::recordBacking(uint64_t pid, uint64_t page,
                                   const std::vector<uint8_t>& bytes) {
-    m_backing[pid][page] = bytes;
-
-    if (!m_backingFile.is_open()) return;
-    m_backingFile << pid << ' ' << page << ' ' << encodeBytes(bytes) << '\n';
-    // No flush here: flushing happens once per tick in flushBacking().
+    m_backingFile.seekp(0, std::ios::end);
+    m_backingFile << pid << ' ' << page << ' ';
+    const std::streamoff offset = m_backingFile.tellp();
+    m_backingFile << encodeBytes(bytes) << '\n';
+    if (!m_backingFile || offset < 0) {
+        throw std::runtime_error("Could not write a page to " + m_backingPath);
+    }
+    findPage(pid, page)->backingOffset = offset;
 }
 
-bool MemoryManager::lookupBacking(uint64_t pid, uint64_t page,
-                                  std::vector<uint8_t>& out) const {
-    const auto process = m_backing.find(pid);
-    if (process == m_backing.end()) return false;
+void MemoryManager::readBacking(std::streamoff offset, std::vector<uint8_t>& bytes) {
+    std::string hex(bytes.size() * 2, '0');
+    // Seeking switches from buffered writes to reads, including within one tick.
+    m_backingFile.seekg(offset);
+    if (!m_backingFile.read(hex.data(), static_cast<std::streamsize>(hex.size()))) {
+        throw std::runtime_error("Could not read a page from " + m_backingPath);
+    }
 
-    const auto entry = process->second.find(page);
-    if (entry == process->second.end()) return false;
-
-    out = entry->second;
-    return true;
+    for (size_t i = 0; i < bytes.size(); ++i) {
+        const char* begin = hex.data() + i * 2;
+        unsigned value = 0;
+        const auto result = std::from_chars(begin, begin + 2, value, 16);
+        if (result.ec != std::errc{} || result.ptr != begin + 2) {
+            throw std::runtime_error("Invalid page data in " + m_backingPath);
+        }
+        bytes[i] = static_cast<uint8_t>(value);
+    }
 }
 
 MemoryStats MemoryManager::stats() const {

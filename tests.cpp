@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -661,10 +662,21 @@ void testPageReplacementAndBackingStore() {
         CHECK(memory.ensurePage(1, 1, 5));
         CHECK(memory.readWord(1, 64, value));
         CHECK_EQ(static_cast<int>(value), 22);
+
+        CHECK(memory.writeWord(1, 64, 33));
+        CHECK(memory.ensurePage(1, 2, 6));
+        CHECK(memory.ensurePage(1, 3, 7));
+        CHECK(memory.ensurePage(1, 1, 8));
+        CHECK(memory.readWord(1, 64, value));
+        CHECK_EQ(static_cast<int>(value), 33);
     }
 
     std::ifstream backing("test-backing-store.txt");
     CHECK(backing.is_open());
+    const std::string records((std::istreambuf_iterator<char>(backing)),
+                              std::istreambuf_iterator<char>());
+    CHECK(records.find("\n1 1 1600") != std::string::npos);
+    CHECK(records.find("\n1 1 2100") != std::string::npos);
 }
 
 void testLruEviction() {
@@ -675,14 +687,14 @@ void testLruEviction() {
     CHECK(memory.createProcess(1, 256, error));
 
     CHECK(memory.ensurePage(1, 0, 1));
-    CHECK(memory.ensurePage(1, 1, 2));
-    CHECK(memory.ensurePage(1, 2, 3));
+    CHECK(memory.ensurePage(1, 1, 1));
+    CHECK(memory.ensurePage(1, 2, 1));
 
     // Touch page 0 without faulting it. Under LRU this makes page 1 the
     // least-recently-used page; under FIFO page 0 would still be the victim.
-    CHECK(memory.ensurePage(1, 0, 4));
+    CHECK(memory.ensurePage(1, 0, 1));
 
-    CHECK(memory.ensurePage(1, 3, 5));
+    CHECK(memory.ensurePage(1, 3, 1));
     CHECK_EQ(memory.stats().pagedOut, static_cast<uint64_t>(1));
 
     uint16_t value = 0;
@@ -798,12 +810,14 @@ void testSchedulerRoundRobin() {
 
     core.tickOnce();
     core.tickOnce();
-    CHECK(core.getProcessView("A").process.state == ProcessState::READY);
+    CHECK(core.getProcessView("A").process.state == ProcessState::RUNNING);
+    CHECK_EQ(core.snapshot().coresUsed, 1);
     CHECK_EQ(core.getProcessView("A").process.currentLine, static_cast<uint64_t>(3));
 
     core.tickOnce();
     core.tickOnce();
-    CHECK(core.getProcessView("B").process.state == ProcessState::READY);
+    CHECK(core.getProcessView("B").process.state == ProcessState::RUNNING);
+    CHECK_EQ(core.snapshot().coresUsed, 1);
     CHECK_EQ(core.getProcessView("A").process.currentLine, static_cast<uint64_t>(3));
     CHECK_EQ(core.getProcessView("B").process.currentLine, static_cast<uint64_t>(3));
 
@@ -894,6 +908,8 @@ void testBatchMemorySizes() {
 void testDelay() {
     Config cfg = baseSchedulerConfig();
     cfg.delayPerExec = 2;
+    cfg.scheduler = "rr";
+    cfg.quantumCycles = 1;
 
     SchedulerCore core(cfg, 5);
     std::string error;
@@ -913,8 +929,17 @@ void testDelay() {
     core.tickOnce();
     CHECK_EQ(core.getProcessView("slow").process.currentLine, static_cast<uint64_t>(2));
 
+    const SystemSnapshot waiting = core.snapshot();
+    CHECK_EQ(waiting.cpuUtilization, 100);
+    CHECK_EQ(waiting.activeCpuTicks, 1ULL);
+    CHECK_EQ(waiting.busyWaitCpuTicks, 2ULL);
+    CHECK_EQ(waiting.idleCpuTicks, 0ULL);
+    CHECK_EQ(waiting.totalCpuTicks, 3ULL);
+
     core.tickOnce();
     CHECK(core.getProcessView("slow").process.state == ProcessState::FINISHED);
+    CHECK_EQ(core.snapshot().activeCpuTicks, 2ULL);
+    CHECK_EQ(core.snapshot().coresUsed, 0);
 }
 
 void testSchedulerSleep() {
@@ -939,6 +964,23 @@ void testSchedulerSleep() {
     core.tickOnce();
     // Wakes, is dispatched, and executes the final instruction in the same tick.
     CHECK(core.getProcessView("sleeper").process.state == ProcessState::FINISHED);
+}
+
+void testFinalSleep() {
+    SchedulerCore core(baseSchedulerConfig(), 6);
+    std::string error;
+    CHECK(core.addProcess("sleeper", program({add("x", "0", "1"), sleepFor("260")}), error));
+    core.tickOnce();
+    core.tickOnce();
+    CHECK(core.getProcessView("sleeper").process.state == ProcessState::WAITING);
+    CHECK_EQ(core.snapshot().memory.usedFrames, 1ULL);
+
+    for (int i = 0; i < 259; ++i) core.tickOnce();
+    CHECK(core.getProcessView("sleeper").process.state == ProcessState::WAITING);
+    core.tickOnce();
+    CHECK(core.getProcessView("sleeper").process.state == ProcessState::FINISHED);
+    CHECK_EQ(core.snapshot().activeCpuTicks, 2ULL);
+    CHECK_EQ(core.snapshot().memory.usedFrames, 0ULL);
 }
 
 void testSchedulerMemoryCounters() {
@@ -1139,6 +1181,7 @@ void testVmstatFormatting() {
     ActiveProcessInfo active;
     active.id = 1;
     active.name = "alpha";
+    active.state = ProcessState::WAITING;
     active.pageCount = 4;
     active.memorySize = 256;
     snapshot.active.push_back(active);
@@ -1149,6 +1192,13 @@ void testVmstatFormatting() {
     memory.residentPages = 2;
     memory.sizeBytes = 256;
     snapshot.memory.processes.push_back(memory);
+
+    FinishedProcessInfo finished;
+    finished.name = "fault";
+    finished.termination = Termination::VIOLATION;
+    finished.pageCount = 4;
+    finished.memorySize = 256;
+    snapshot.finished.push_back(finished);
 
     const std::vector<std::string> lines = ConsoleUI::formatVmstat(snapshot);
     CHECK(containsLine(lines, "Total memory: 1024 bytes"));
@@ -1161,6 +1211,10 @@ void testVmstatFormatting() {
     CHECK(containsLine(lines, "Num paged out: 2"));
     CHECK(containsLine(lines, "alpha"));
     CHECK(containsLine(lines, "256B"));
+    CHECK(containsLine(lines, "Waiting"));
+    CHECK(containsLine(lines, "Finished processes: 1"));
+    CHECK(containsLine(lines, "fault"));
+    CHECK(containsLine(lines, "0B  Memory violation"));
 }
 
 } // namespace
@@ -1193,6 +1247,7 @@ int main() {
     testBatchMemorySizes();
     testDelay();
     testSchedulerSleep();
+    testFinalSleep();
     testSchedulerMemoryCounters();
     testSchedulerPageFaults();
     testSnapshot();

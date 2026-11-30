@@ -45,6 +45,8 @@ struct SystemSnapshot {
     uint64_t tickCount = 0;
     uint64_t idleCpuTicks = 0;
     uint64_t activeCpuTicks = 0;
+    uint64_t busyWaitCpuTicks = 0;
+    uint64_t stalledCpuTicks = 0;
     uint64_t totalCpuTicks = 0;
     MemoryStats memory;
     std::vector<ActiveProcessInfo> active;
@@ -99,6 +101,7 @@ private:
 
     void generateProcessLocked();
     uint64_t rollMemorySizeLocked();
+    void preemptExpiredQuantaLocked();
     void wakeSleepingLocked();
     void dispatchLocked();
     void executeLocked();
@@ -122,6 +125,8 @@ private:
     uint64_t m_tickCount = 0;
     uint64_t m_idleCpuTicks = 0;
     uint64_t m_activeCpuTicks = 0;
+    uint64_t m_busyWaitCpuTicks = 0;
+    uint64_t m_stalledCpuTicks = 0;
     uint64_t m_totalCpuTicks = 0;
     uint64_t m_nextId = 1;
     uint64_t m_nextProcessNumber = 1;

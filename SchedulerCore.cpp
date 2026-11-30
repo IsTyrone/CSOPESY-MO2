@@ -43,6 +43,7 @@ void SchedulerCore::tickOnce() {
     std::lock_guard<std::mutex> lock(m_mutex);
 
     ++m_tickCount;
+    preemptExpiredQuantaLocked();
 
     if (m_batchRunning &&
         m_tickCount % m_config.batchProcessFreq == 0) {
@@ -52,20 +53,23 @@ void SchedulerCore::tickOnce() {
     wakeSleepingLocked();
     dispatchLocked();
 
-    for (const Core& core : m_cores) {
-        if (core.proc && core.proc->state() == ProcessState::RUNNING) {
-            ++m_activeCpuTicks;
-        } else {
-            ++m_idleCpuTicks;
-        }
-    }
     m_totalCpuTicks += static_cast<uint64_t>(m_config.numCpu);
 
     executeLocked();
     pruneFinishedLocked();
 
-    // One flush per tick keeps eviction I/O out of the per-page-fault path.
     m_memory.flushBacking();
+}
+
+void SchedulerCore::preemptExpiredQuantaLocked() {
+    if (m_config.scheduler != "rr") return;
+    for (Core& slot : m_cores) {
+        if (!slot.proc || slot.quantumUsed < m_config.quantumCycles) continue;
+        slot.proc->setState(ProcessState::READY);
+        slot.proc->setCore(-1);
+        m_ready.push_back(std::move(slot.proc));
+        slot.quantumUsed = 0;
+    }
 }
 
 uint64_t SchedulerCore::rollMemorySizeLocked() {
@@ -99,6 +103,8 @@ void SchedulerCore::wakeSleepingLocked() {
         if (process->state() == ProcessState::WAITING) {
             if (process->tickSleep()) {
                 m_ready.push_back(process);
+            } else if (process->finished()) {
+                m_memory.destroyProcess(process->id());
             }
         }
     }
@@ -126,18 +132,29 @@ void SchedulerCore::dispatchLocked() {
 void SchedulerCore::executeLocked() {
     for (int core = 0; core < m_config.numCpu; ++core) {
         Core& slot = m_cores[static_cast<size_t>(core)];
-        if (!slot.proc) continue;
+        if (!slot.proc) {
+            ++m_idleCpuTicks;
+            continue;
+        }
 
         const std::shared_ptr<Process> process = slot.proc;
         if (process->state() != ProcessState::RUNNING) {
             slot.proc.reset();
             slot.quantumUsed = 0;
+            ++m_idleCpuTicks;
             continue;
         }
 
         const Process::StepResult result =
             process->executeOneTick(core, m_config.delayPerExec,
                                     m_memory, m_tickCount);
+        if (result == Process::StepResult::BUSY_WAIT) {
+            ++m_busyWaitCpuTicks;
+        } else if (result == Process::StepResult::STALLED) {
+            ++m_stalledCpuTicks;
+        } else {
+            ++m_activeCpuTicks;
+        }
 
         if (result == Process::StepResult::FINISHED ||
             result == Process::StepResult::VIOLATED) {
@@ -154,16 +171,6 @@ void SchedulerCore::executeLocked() {
         }
 
         ++slot.quantumUsed;
-
-        if (m_config.scheduler == "rr" &&
-            slot.quantumUsed >= m_config.quantumCycles &&
-            process->state() == ProcessState::RUNNING) {
-            process->setState(ProcessState::READY);
-            process->setCore(-1);
-            slot.proc.reset();
-            slot.quantumUsed = 0;
-            m_ready.push_back(process);
-        }
     }
 }
 
@@ -308,6 +315,8 @@ SystemSnapshot SchedulerCore::snapshot() const {
     snap.tickCount = m_tickCount;
     snap.idleCpuTicks = m_idleCpuTicks;
     snap.activeCpuTicks = m_activeCpuTicks;
+    snap.busyWaitCpuTicks = m_busyWaitCpuTicks;
+    snap.stalledCpuTicks = m_stalledCpuTicks;
     snap.totalCpuTicks = m_totalCpuTicks;
     snap.memory = m_memory.stats();
 

@@ -166,9 +166,11 @@ with a warning.
       its allocated memory size.
 
   vmstat
-      Shows total/used/free memory in bytes, idle/active/total CPU ticks,
-      the number of pages paged in and out, and each active process with
-      its page count, resident page count, and allocated memory size.
+      Shows total/used/free memory in bytes, CPU tick counters, and the
+      number of pages paged in and out. The process table shows page
+      counts, resident pages, allocated memory, and state. Finished
+      processes retain their original page count and show zero resident
+      pages and allocated bytes because their memory has been released.
 
   report-util
       Writes the same report shown by "screen -ls" to csopesy-log.txt in
@@ -279,8 +281,9 @@ Memory rules:
   - Using an undeclared variable reads 0. Writing to an undeclared
     destination creates a symbol-table entry if a slot is available.
   - Each process executes one instruction per CPU cycle (per tick).
-  - A process SLEEPs for the given number of cycles. Sleep is tracked in
-    cycles, not in wall-clock time.
+  - A process SLEEPs for the given number of cycles, including when SLEEP
+    is the final instruction. Its memory is released after it wakes and
+    finishes. Sleep is tracked in scheduler cycles.
   - When delay-per-exec is greater than 0, the process occupies its core
     and busy-waits for that many cycles after each completed instruction
     without advancing its instruction pointer.
@@ -295,8 +298,8 @@ Memory rules:
 Scheduling:
 
   - FCFS: a process runs until it finishes or sleeps. No preemption.
-  - RR: a process is preempted after quantum-cycles cycles and placed at
-    the back of the ready queue.
+  - RR: once a process has used quantum-cycles cycles, the scheduler
+    moves it to the back of the ready queue before the next dispatch.
   - Sleeping processes are moved back to the ready queue when their
     sleep count reaches zero, so they rejoin at the back.
   - Dummy processes are generated at the start of every
@@ -328,10 +331,9 @@ and a finished process appends:
 
   # pid <pid> finished
 
-Writes are buffered and flushed once per scheduler tick (and again when
-the emulator exits), so eviction never blocks the console on disk I/O.
-The emulator also keeps an in-memory copy so pages can be restored
-quickly.
+Each page table entry tracks the location of its latest saved page in
+the text file. A page-in reads the saved bytes at that offset. The file
+is flushed at the end of each scheduler tick and when the emulator exits.
 
 ------------------------------------------------------------------------
 10. OUTPUT NOTES
@@ -351,8 +353,11 @@ unit that stays readable.)
 
   vmstat "Total memory" is max-overall-mem, "Used memory" is the bytes
   occupied by resident frames, and "Free memory" is the difference.
-  Idle/active/total CPU ticks and page-in/page-out counts are cumulative
-  for the current initialized session.
+  All counters are cumulative for the current initialized session.
+  Active CPU ticks count instruction execution. Busy-wait and stalled
+  ticks count time spent on assigned cores without executing an
+  instruction. Idle ticks count cores without work. The total is the
+  sum of these four counters.
 
 ------------------------------------------------------------------------
 11. TIMING OVERRIDES AND REPRODUCIBILITY
@@ -399,7 +404,7 @@ cross-page word access with a single physical frame and with 128-byte
 frames, READ and WRITE memory access violations, and the 32-variable
 symbol-table limit.
 
-Each test prints a single "Checks run: N, failures: 0" line and
+The suite prints a single "Checks run: N, failures: 0" line and
 "ALL TESTS PASSED" on success. The exit code is 0 on success and 1 on
 failure.
 
@@ -425,4 +430,19 @@ failure.
     backing store.
   - The scheduler runs on a background thread; the shell stays
     responsive while processes execute.
+
+------------------------------------------------------------------------
+14. ONE-FRAME PAGING TEST
+------------------------------------------------------------------------
+  To reproduce the one-frame test, set both max-overall-mem and
+  mem-per-frame to 64 in a test copy of config.txt. Run csopesy.exe
+  from that folder, enter initialize, and run:
+
+    screen -c demo 256 "DECLARE x 15; WRITE 0x40 x; READ y 0x40; PRINT(\"Result: \" + y); SLEEP 70"
+
+  Run process-smi in the process screen to see Result: 15. Type exit
+  to return to the main menu, then run vmstat to see page-in and page-out
+  counts. A later vmstat shows the process finished with zero resident
+  pages. The backing store contains a record for page 1 starting with
+  0f00, the little-endian representation of 15.
 ========================================================================

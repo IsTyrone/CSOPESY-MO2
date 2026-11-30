@@ -51,7 +51,7 @@ Process::StepResult Process::executeOneTick(int core, uint64_t delayPerExec,
     // Busy-wait: the process stays on the core but does not advance its PC.
     if (m_delayRemaining > 0) {
         --m_delayRemaining;
-        return StepResult::RUNNING;
+        return StepResult::BUSY_WAIT;
     }
 
     const Instruction* ins = currentInstruction();
@@ -121,9 +121,11 @@ Process::StepResult Process::executeOneTick(int core, uint64_t delayPerExec,
     }
 
     case Op::SLEEP: {
-        const uint8_t ticks = util::clampU8(resolveOperand(ins->a, memory, tick));
-
-        completeCurrentInstruction();
+        uint64_t ticks = 0;
+        if (!util::parseU64(ins->a, ticks)) {
+            ticks = resolveOperand(ins->a, memory, tick);
+        }
+        completeCurrentInstruction(ticks > 0);
         if (m_state == ProcessState::FINISHED) return StepResult::FINISHED;
 
         m_state = ProcessState::WAITING;
@@ -192,18 +194,22 @@ bool Process::tickSleep() {
 
     if (m_sleepRemaining > 0) --m_sleepRemaining;
     if (m_sleepRemaining == 0) {
+        if (m_linesCompleted >= m_totalLines) {
+            finalize();
+            return false;
+        }
         m_state = ProcessState::READY;
         return true;
     }
     return false;
 }
 
-void Process::completeCurrentInstruction() {
+void Process::completeCurrentInstruction(bool deferFinish) {
     if (!m_loops.empty()) {
         LoopFrame& frame = m_loops.back();
         if (!frame.body) {
             m_loops.pop_back();
-            completeCurrentInstruction();
+            completeCurrentInstruction(deferFinish);
             return;
         }
 
@@ -218,7 +224,7 @@ void Process::completeCurrentInstruction() {
 
         // The FOR statement itself is now complete.
         m_loops.pop_back();
-        completeCurrentInstruction();
+        completeCurrentInstruction(deferFinish);
         return;
     }
 
@@ -226,7 +232,7 @@ void Process::completeCurrentInstruction() {
     ++m_pc;
 
     if (m_linesCompleted >= m_totalLines) {
-        finalize();
+        if (!deferFinish) finalize();
         return;
     }
 

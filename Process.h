@@ -44,6 +44,7 @@ class Process {
 public:
     enum class StepResult {
         RUNNING,
+        BUSY_WAIT,
         STALLED,
         SLEPT,
         FINISHED,
@@ -58,6 +59,7 @@ public:
 
     // Decrements a WAITING process's sleep counter. Returns true when it
     // becomes READY and should be put back on the ready queue.
+    // A process whose final instruction was SLEEP finishes here instead.
     bool tickSleep();
 
     void finalize(Termination reason = Termination::COMPLETED);
@@ -104,7 +106,7 @@ private:
     const Instruction* currentInstruction();
     const Instruction* currentInstruction() const;
 
-    void completeCurrentInstruction();
+    void completeCurrentInstruction(bool deferFinish = false);
     uint16_t resolveOperand(const std::string& token, MemoryManager& memory,
                             uint64_t tick) const;
     uint16_t readVariable(const std::string& name, MemoryManager& memory,

@@ -239,15 +239,28 @@ std::vector<std::string> ConsoleUI::formatVmstat(const SystemSnapshot& snapshot)
     lines.push_back("Idle CPU ticks: " + std::to_string(snapshot.idleCpuTicks));
     lines.push_back("Active CPU ticks: " + std::to_string(snapshot.activeCpuTicks));
     lines.push_back("Total CPU ticks: " + std::to_string(snapshot.totalCpuTicks));
+    lines.push_back("Busy-wait CPU ticks: " + std::to_string(snapshot.busyWaitCpuTicks));
+    lines.push_back("Stalled CPU ticks: " + std::to_string(snapshot.stalledCpuTicks));
     lines.push_back("Num paged in: " + std::to_string(snapshot.memory.pagedIn));
     lines.push_back("Num paged out: " + std::to_string(snapshot.memory.pagedOut));
     lines.push_back("");
     lines.push_back("Processes:");
 
+    const auto processRow = [](const std::string& name, uint64_t pages,
+                               uint64_t resident, uint64_t bytes, const char* state) {
+        std::ostringstream row;
+        row << std::left << std::setw(20) << name
+            << std::right << std::setw(6) << pages
+            << std::setw(10) << resident
+            << std::setw(8) << (std::to_string(bytes) + "B")
+            << "  " << state;
+        return row.str();
+    };
+    const char* columns = "NAME                 PAGES  RESIDENT  MEMORY  STATE";
     if (snapshot.active.empty()) {
         lines.push_back("(none)");
     } else {
-        lines.push_back("NAME                 PAGES  RESIDENT  MEMORY");
+        lines.push_back(columns);
         for (const ActiveProcessInfo& process : snapshot.active) {
             uint64_t resident = 0;
             const auto memory = std::find_if(
@@ -260,18 +273,24 @@ std::vector<std::string> ConsoleUI::formatVmstat(const SystemSnapshot& snapshot)
                 resident = memory->residentPages;
             }
 
-            std::ostringstream row;
-            row << std::left << std::setw(20) << process.name
-                << std::right << std::setw(6) << process.pageCount
-                << std::setw(10) << resident
-                << std::setw(8) << (std::to_string(process.memorySize) + "B");
-            lines.push_back(row.str());
+            const char* state = process.state == ProcessState::RUNNING ? "Running"
+                : process.state == ProcessState::WAITING ? "Waiting" : "Ready";
+            lines.push_back(processRow(process.name, process.pageCount, resident,
+                                       process.memorySize, state));
         }
     }
 
     lines.push_back("");
     lines.push_back("Finished processes: " +
                     std::to_string(snapshot.finished.size()));
+    if (!snapshot.finished.empty()) {
+        lines.push_back(columns);
+        for (const FinishedProcessInfo& process : snapshot.finished) {
+            const char* state = process.termination == Termination::VIOLATION
+                ? "Memory violation" : "Finished";
+            lines.push_back(processRow(process.name, process.pageCount, 0, 0, state));
+        }
+    }
 
     return lines;
 }
