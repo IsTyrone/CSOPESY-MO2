@@ -68,7 +68,7 @@ bool parseField(const std::string& key, const std::string& value,
         uint64_t minimum;
     };
     static const U64Field fields[] = {
-        {"quantum-cycles",     &Config::quantumCycles,    1},
+        {"quantum-cycles",     &Config::quantumCycles,    0},
         {"batch-process-freq", &Config::batchProcessFreq, 1},
         {"min-ins",            &Config::minIns,           1},
         {"max-ins",            &Config::maxIns,           1},

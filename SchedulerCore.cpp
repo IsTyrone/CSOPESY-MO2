@@ -25,7 +25,6 @@ SchedulerCore::SchedulerCore(const Config& config, uint64_t seed)
                "csopesy-backing-store.txt") {
     if (m_config.numCpu < 1) m_config.numCpu = 1;
     if (m_config.numCpu > 128) m_config.numCpu = 128;
-    if (m_config.quantumCycles < 1) m_config.quantumCycles = 1;
     if (m_config.batchProcessFreq < 1) m_config.batchProcessFreq = 1;
     if (m_config.memPerFrame < 1) m_config.memPerFrame = 1;
 
@@ -62,7 +61,7 @@ void SchedulerCore::tickOnce() {
 }
 
 void SchedulerCore::preemptExpiredQuantaLocked() {
-    if (m_config.scheduler != "rr") return;
+    if (m_config.scheduler != "rr" || m_config.quantumCycles == 0) return;
     for (Core& slot : m_cores) {
         if (!slot.proc || slot.quantumUsed < m_config.quantumCycles) continue;
         slot.proc->setState(ProcessState::READY);

@@ -204,10 +204,12 @@ void testConfigParsing() {
 
     const auto comments = parseConfig(
         "num-cpu 3 # three cores\n"
-        "scheduler \"fcfs\"\n");
+        "scheduler \"fcfs\"\n"
+        "quantum-cycles 0\n");
     CHECK(comments.ok);
     CHECK_EQ(comments.config.numCpu, 3);
     CHECK_EQ(comments.config.scheduler, std::string("fcfs"));
+    CHECK_EQ(comments.config.quantumCycles, 0ULL);
 
     const auto defaults = parseConfig("");
     CHECK(defaults.ok);
@@ -235,7 +237,8 @@ void testConfigParsing() {
     CHECK(!parseConfig("num-cpu 129\n").ok);
     CHECK(!parseConfig("num-cpu abc\n").ok);
     CHECK(!parseConfig("scheduler \"priority\"\n").ok);
-    CHECK(!parseConfig("quantum-cycles 0\n").ok);
+    CHECK(!parseConfig("quantum-cycles -1\n").ok);
+    CHECK(!parseConfig("quantum-cycles 4294967297\n").ok);
     CHECK(!parseConfig("batch-process-freq 0\n").ok);
     CHECK(!parseConfig("min-ins 0\n").ok);
     CHECK(!parseConfig("min-ins 50\nmax-ins 10\n").ok);
@@ -761,12 +764,13 @@ void testSingleFrameCrossPage() {
     CHECK(view.process.logs.back().find("Cross: 4660") != std::string::npos);
 }
 
-void testSchedulerFcfs() {
+void testSchedulerWithoutPreemption(const std::string& algorithm, uint64_t quantum) {
     Config cfg = baseSchedulerConfig();
-    cfg.scheduler = "fcfs";
-    cfg.quantumCycles = 1;
+    cfg.scheduler = algorithm;
+    cfg.quantumCycles = quantum;
 
     SchedulerCore core(cfg, 1);
+    CHECK_EQ(core.config().quantumCycles, quantum);
     std::string error;
 
     CHECK(core.addProcess("A", program({
@@ -1240,7 +1244,9 @@ int main() {
     testLruEviction();
     testNonStandardFrameSize();
     testSingleFrameCrossPage();
-    testSchedulerFcfs();
+    testSchedulerWithoutPreemption("fcfs", 0);
+    testSchedulerWithoutPreemption("fcfs", 1);
+    testSchedulerWithoutPreemption("rr", 0);
     testSchedulerRoundRobin();
     testBatchGeneration();
     testBatchSkipsExistingNames();

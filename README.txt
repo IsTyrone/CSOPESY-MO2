@@ -198,7 +198,8 @@ case-insensitive.
   -------------------  ---------------  -------  ----------------------
   num-cpu              1 - 128          4        Number of CPU cores
   scheduler            fcfs | rr        rr       Scheduling algorithm
-  quantum-cycles       1 - 2^32         5        RR time slice, in cycles
+  quantum-cycles       0 - 2^32         5        RR time slice, in cycles.
+                                                 Zero disables preemption.
   batch-process-freq   1 - 2^32         1        Cycles between dummy
                                                    process creations
   min-ins              1 - 2^32         1000     Minimum instructions
@@ -298,8 +299,10 @@ Memory rules:
 Scheduling:
 
   - FCFS: a process runs until it finishes or sleeps. No preemption.
-  - RR: once a process has used quantum-cycles cycles, the scheduler
-    moves it to the back of the ready queue before the next dispatch.
+  - RR: for a positive quantum, the scheduler moves a process to the
+    back of the ready queue before the next dispatch once its quantum
+    expires. A quantum of zero lets the process run until it finishes
+    or sleeps. FCFS ignores this setting.
   - Sleeping processes are moved back to the ready queue when their
     sleep count reaches zero, so they rejoin at the back.
   - Dummy processes are generated at the start of every

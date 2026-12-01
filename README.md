@@ -50,7 +50,7 @@ Inside a process screen, `process-smi` refreshes the logs and instruction progre
 | --- | --- | --- | --- |
 | `num-cpu` | 1–128 | 4 | Number of simulated cores |
 | `scheduler` | `fcfs` or `rr` | `rr` | Scheduling algorithm, optionally quoted |
-| `quantum-cycles` | 1–2³² | 5 | Round-robin time slice in cycles |
+| `quantum-cycles` | 0–2³² | 5 | Round-robin time slice in cycles. Zero disables preemption. FCFS ignores this setting. |
 | `batch-process-freq` | 1–2³² | 1 | Cycles between generated processes |
 | `min-ins` | 1–2³² | 1,000 | Minimum instructions per generated process |
 | `max-ins` | 1–2³² | 2,000 | Maximum instructions per generated process |
@@ -86,7 +86,7 @@ Process <name> shut down due to memory access violation error that occurred at H
 
 ## Scheduling and paging
 
-- **FCFS** lets a process keep its core until it finishes or sleeps. **RR** places a process at the back of the ready queue once its quantum expires, before the next dispatch.
+- **FCFS** lets a process keep its core until it finishes or sleeps. **RR** places a process at the back of the ready queue once a positive quantum expires, before the next dispatch. With `quantum-cycles 0`, a round-robin process keeps its core until it finishes or sleeps.
 - A core executes at most one instruction per tick. An execution delay holds the core. `vmstat` counts instruction, busy-wait, stalled, and idle ticks separately.
 - An access to a nonresident page triggers a page fault. The emulator uses a free frame or evicts the least recently used page. New pages are zero-filled.
 - Dirty pages are written to `csopesy-backing-store.txt` on eviction or process termination. The emulator reloads saved pages directly from that file. Page records use the format `<pid> <page> <hex bytes>`.
