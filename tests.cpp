@@ -830,6 +830,66 @@ void testSchedulerRoundRobin() {
     CHECK_EQ(core.getProcessView("B").process.currentLine, static_cast<uint64_t>(3));
 }
 
+void testRoundRobinWithOneFrame() {
+    Config cfg = baseSchedulerConfig();
+    cfg.numCpu = 16;
+    cfg.scheduler = "rr";
+    cfg.quantumCycles = 5;
+    cfg.delayPerExec = 1;
+    cfg.maxOverallMem = 32768;
+    cfg.memPerFrame = 32768;
+
+    SchedulerCore core(cfg, 1);
+    std::string error;
+    const Program work = program({
+        writeIns("0x40", "1"), writeIns("0x40", "2"),
+        writeIns("0x40", "3"), writeIns("0x40", "4")
+    });
+    CHECK(core.addProcess("A", work, 32768, error));
+    CHECK(core.addProcess("B", work, 32768, error));
+    for (int tick = 0; tick < 5; ++tick) core.tickOnce();
+
+    const SystemSnapshot beforeRotation = core.snapshot();
+    CHECK_EQ(beforeRotation.coresUsed, 1);
+    CHECK_EQ(beforeRotation.coresAvailable, 15);
+    CHECK_EQ(beforeRotation.cpuUtilization, 6);
+    CHECK_EQ(beforeRotation.idleCpuTicks, 75ULL);
+    CHECK_EQ(beforeRotation.memory.usedBytes, 32768ULL);
+    CHECK_EQ(beforeRotation.memory.freeBytes, 0ULL);
+    CHECK(core.getProcessView("B").process.state == ProcessState::READY);
+
+    core.tickOnce();
+    CHECK(core.getProcessView("A").process.state == ProcessState::READY);
+    CHECK(core.getProcessView("B").process.state == ProcessState::RUNNING);
+    CHECK_EQ(core.snapshot().coresUsed, 1);
+    CHECK_EQ(core.snapshot().memory.pagedOut, 1ULL);
+}
+
+void testTwoProcessesShareTwoFrames() {
+    Config cfg = baseSchedulerConfig();
+    cfg.numCpu = 2;
+    cfg.maxOverallMem = 512;
+    cfg.memPerFrame = 256;
+
+    SchedulerCore core(cfg, 1);
+    std::string error;
+    const Program work = program({
+        writeIns("0x100", "1"), writeIns("0x00", "2"), printDefault()
+    });
+    CHECK(core.addProcess("A", work, 512, error));
+    CHECK(core.addProcess("B", work, 512, error));
+    core.tickOnce();
+    core.tickOnce();
+
+    const SystemSnapshot snapshot = core.snapshot();
+    CHECK_EQ(snapshot.coresUsed, 2);
+    CHECK_EQ(snapshot.cpuUtilization, 100);
+    CHECK_EQ(snapshot.memory.usedBytes, 512ULL);
+    CHECK_EQ(snapshot.memory.allocatedBytes, 1024ULL);
+    CHECK_EQ(snapshot.memory.pagedIn, 4ULL);
+    CHECK_EQ(snapshot.memory.pagedOut, 2ULL);
+}
+
 void testBatchGeneration() {
     Config cfg = baseSchedulerConfig();
     cfg.numCpu = 2;
@@ -1248,6 +1308,8 @@ int main() {
     testSchedulerWithoutPreemption("fcfs", 1);
     testSchedulerWithoutPreemption("rr", 0);
     testSchedulerRoundRobin();
+    testRoundRobinWithOneFrame();
+    testTwoProcessesShareTwoFrames();
     testBatchGeneration();
     testBatchSkipsExistingNames();
     testBatchMemorySizes();

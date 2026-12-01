@@ -86,6 +86,7 @@ Process <name> shut down due to memory access violation error that occurred at H
 
 ## Scheduling and paging
 
+- Physical frame count caps concurrent dispatch. With 16 cores and one frame, at most one process runs at a time. Two frames allow two processes to run even when both have multiple virtual pages. All configured cores count toward CPU utilization.
 - **FCFS** lets a process keep its core until it finishes or sleeps. **RR** places a process at the back of the ready queue once a positive quantum expires, before the next dispatch. With `quantum-cycles 0`, a round-robin process keeps its core until it finishes or sleeps.
 - A core executes at most one instruction per tick. An execution delay holds the core. `vmstat` counts instruction, busy-wait, stalled, and idle ticks separately.
 - An access to a nonresident page triggers a page fault. The emulator uses a free frame or evicts the least recently used page. New pages are zero-filled.

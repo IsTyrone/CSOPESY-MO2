@@ -110,8 +110,12 @@ void SchedulerCore::wakeSleepingLocked() {
 }
 
 void SchedulerCore::dispatchLocked() {
-    for (int core = 0; core < m_config.numCpu; ++core) {
-        if (m_cores[static_cast<size_t>(core)].proc) continue;
+    // Limit concurrent dispatch so there is at least one frame per running
+    // process. Pages still load on demand and any frame can be evicted.
+    const size_t dispatchableCores = std::min(m_cores.size(), m_memory.frameCount());
+    for (size_t core = 0; core < dispatchableCores; ++core) {
+        Core& slot = m_cores[core];
+        if (slot.proc) continue;
 
         while (!m_ready.empty()) {
             std::shared_ptr<Process> process = m_ready.front();
@@ -120,9 +124,9 @@ void SchedulerCore::dispatchLocked() {
             if (!process || process->state() != ProcessState::READY) continue;
 
             process->setState(ProcessState::RUNNING);
-            process->setCore(core);
-            m_cores[static_cast<size_t>(core)].proc = process;
-            m_cores[static_cast<size_t>(core)].quantumUsed = 0;
+            process->setCore(static_cast<int>(core));
+            slot.proc = std::move(process);
+            slot.quantumUsed = 0;
             break;
         }
     }

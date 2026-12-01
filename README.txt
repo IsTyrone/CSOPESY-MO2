@@ -298,6 +298,9 @@ Memory rules:
 
 Scheduling:
 
+  - Physical frame count caps simultaneous dispatch. A process may
+    use more than one virtual page. Pages remain eligible for eviction,
+    and CPU utilization is measured against all configured cores.
   - FCFS: a process runs until it finishes or sleeps. No preemption.
   - RR: for a positive quantum, the scheduler moves a process to the
     back of the ready queue before the next dispatch once its quantum

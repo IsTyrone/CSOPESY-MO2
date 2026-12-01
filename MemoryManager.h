@@ -65,6 +65,7 @@ public:
                            uint16_t value);
 
     uint64_t frameSize() const { return m_frameSize; }
+    size_t frameCount() const { return m_frameCount; }
     uint64_t totalBytes() const { return m_totalBytes; }
     uint64_t pageCountFor(uint64_t sizeBytes) const;
 
