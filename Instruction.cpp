@@ -315,11 +315,13 @@ Program generateProgram(uint64_t minIns, uint64_t maxIns, uint64_t memorySize,
             program.code.push_back(makePrintDefault());
         } else if (i % 31 == 13) {
             program.code.push_back(makeSleep(rng));
-        } else if (i % 17 == 9) {
-            program.code.push_back(makeRead(rng, memorySize));
-        } else if (i % 19 == 11) {
+        } else if (i % 3 == 0) {
+            // Roughly a third of generated instructions touch the data area,
+            // so memory pressure produces visible paging activity.
             program.code.push_back(makeWrite(rng, memorySize));
-        } else if (i % 11 == 0) {
+        } else if (i % 3 == 1) {
+            program.code.push_back(makeRead(rng, memorySize));
+        } else if (i % 11 == 2) {
             program.code.push_back(makeDeclare(rng, pickVar(rng)));
         } else if (i % 2 == 0) {
             program.code.push_back(makeArithmetic(rng, true));
