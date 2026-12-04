@@ -89,7 +89,10 @@ bool MemoryManager::createProcess(uint64_t pid, uint64_t sizeBytes,
     ProcessMemory memory;
     memory.sizeBytes = sizeBytes;
     memory.pageCount = pageCountFor(sizeBytes);
-    memory.pages.resize(static_cast<size_t>(memory.pageCount));
+    // The page table covers the whole 64 KiB virtual address space so any
+    // valid uint16 address can be demand-paged.
+    memory.pages.resize(static_cast<size_t>(
+        std::max<uint64_t>(memory.pageCount, pageCountFor(65536))));
 
     m_processes.emplace(pid, std::move(memory));
     return true;

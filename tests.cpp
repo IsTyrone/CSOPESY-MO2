@@ -555,7 +555,7 @@ void testReadWriteMemory() {
 
 void testMemoryViolation() {
     TestProcess process(13, "bad", program({
-        writeIns("0x500", "1")
+        writeIns("0x10000", "1")
     }), 64);
 
     process.run(1);
@@ -564,11 +564,11 @@ void testMemoryViolation() {
     CHECK(process.proc.termination() == Termination::VIOLATION);
 
     const ProcessSnapshot snapshot = process.proc.snapshot();
-    CHECK_EQ(snapshot.violationAddress, std::string("0x500"));
+    CHECK_EQ(snapshot.violationAddress, std::string("0x10000"));
     const std::string message = ConsoleUI::formatViolation(snapshot);
     CHECK(message.find("Process bad shut down due to memory access violation error") !=
           std::string::npos);
-    CHECK(message.find("0x500 invalid.") != std::string::npos);
+    CHECK(message.find("0x10000 invalid.") != std::string::npos);
 }
 
 void testReadViolation() {

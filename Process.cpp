@@ -8,6 +8,7 @@
 namespace {
 constexpr size_t kMaxLogs = 100;
 constexpr uint16_t kMaxVariables = 32;
+constexpr uint64_t kVirtualAddressSpace = 65536;
 } // namespace
 
 Process::Process(uint64_t id, std::string name, Program program,
@@ -68,7 +69,9 @@ Process::StepResult Process::executeOneTick(int core, uint64_t delayPerExec,
             markViolation(token);
             return StepResult::VIOLATED;
         }
-        if (m_memorySize < 2 || address > m_memorySize - 2) {
+        // Each process owns a 64 KiB (uint16-addressable) virtual address
+        // space; pages are faulted in on demand from the backing store.
+        if (address > kVirtualAddressSpace - 2) {
             markViolation(token);
             return StepResult::VIOLATED;
         }
