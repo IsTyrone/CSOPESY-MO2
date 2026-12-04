@@ -216,9 +216,12 @@ void CommandInterpreter::handleScreen(const std::string& rawArguments) {
         std::string name;
         std::string sizeText;
         std::string extra;
-        if (!(arguments >> name >> sizeText)) {
-            std::cout << "Usage: screen -s <name> <memory>\n";
+        if (!(arguments >> name)) {
+            std::cout << "Usage: screen -s <name> [memory]\n";
             return;
+        }
+        if (!(arguments >> sizeText)) {
+            sizeText = std::to_string(m_config.minMemPerProc);
         }
         if (arguments >> extra) {
             std::cout << "Usage: screen -s <name> <memory>\n";
@@ -243,20 +246,36 @@ void CommandInterpreter::handleScreen(const std::string& rawArguments) {
 
     if (flag == "-c") {
         std::string name;
-        std::string sizeText;
-        if (!(arguments >> name >> sizeText)) {
+        if (!(arguments >> name)) {
             std::cout << "invalid command\n";
             return;
         }
 
-        uint64_t memorySize = 0;
-        if (!parseMemorySize(sizeText, memorySize)) {
+        std::string rest;
+        std::getline(arguments, rest);
+        rest = util::trim(rest);
+
+        // The memory size is optional: `screen -c <name> "<instructions>"`
+        // falls back to min-mem-per-proc from config.txt.
+        uint64_t memorySize = m_config.minMemPerProc;
+        std::string instructions;
+        if (!rest.empty() && rest.front() != '"' && rest.front() != '\'') {
+            const auto split = rest.find_first_of(" \t");
+            const std::string sizeText = rest.substr(0, split);
+            if (!parseMemorySize(sizeText, memorySize)) {
+                std::cout << "invalid memory allocation\n";
+                return;
+            }
+            instructions = split == std::string::npos ? std::string()
+                                                       : rest.substr(split + 1);
+        } else {
+            instructions = rest;
+        }
+        if (!parseMemorySize(std::to_string(memorySize), memorySize)) {
             std::cout << "invalid memory allocation\n";
             return;
         }
 
-        std::string instructions;
-        std::getline(arguments, instructions);
         stripOuterQuotes(instructions);
         if (instructions.empty()) {
             std::cout << "invalid command\n";
@@ -293,7 +312,9 @@ void CommandInterpreter::handleScreen(const std::string& rawArguments) {
             return;
         }
         if (view.process.state == ProcessState::FINISHED) {
-            std::cout << "Process " << name << " not found.\n";
+            // Completed processes keep their output log (memory is already
+            // released), so screen -r replays it read-only.
+            ConsoleUI::printLines(ConsoleUI::formatProcessView(view.process));
             return;
         }
 
