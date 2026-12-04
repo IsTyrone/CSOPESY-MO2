@@ -113,7 +113,7 @@ void ConsoleUI::printMainPrompt() {
 }
 
 void ConsoleUI::printScreenPrompt() {
-    std::cout << "root>process=smi " << std::flush;
+    std::cout << "root> " << std::flush;
 }
 
 std::vector<std::string> ConsoleUI::formatSystemList(const SystemSnapshot& snapshot) {
