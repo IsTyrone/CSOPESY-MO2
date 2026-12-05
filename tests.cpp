@@ -246,7 +246,16 @@ void testConfigParsing() {
     CHECK(!parseConfig("num-cpu\n").ok);
 
     CHECK(!parseConfig("mem-per-frame 100\n").ok);
-    CHECK(!parseConfig("mem-per-frame 32\n").ok);
+    const auto demoMemory = parseConfig(
+        "mem-per-frame 32\nmin-mem-per-proc 8\nmax-mem-per-proc 8\n");
+    CHECK(demoMemory.ok);
+    CHECK_EQ(demoMemory.config.memPerFrame, static_cast<uint64_t>(32));
+    CHECK_EQ(demoMemory.config.minMemPerProc, static_cast<uint64_t>(8));
+    CHECK_EQ(demoMemory.config.maxMemPerProc, static_cast<uint64_t>(8));
+    CHECK(parseConfig("mem-per-frame 8\n").ok);
+    CHECK(!parseConfig("mem-per-frame 4\n").ok);
+    CHECK(!parseConfig("min-mem-per-proc 4\n").ok);
+    CHECK(!parseConfig("min-mem-per-proc 8\nmax-mem-per-proc 4\n").ok);
     CHECK(!parseConfig("min-mem-per-proc 128\nmax-mem-per-proc 64\n").ok);
     CHECK(!parseConfig("min-mem-per-proc 100\n").ok);
     CHECK(!parseConfig("max-overall-mem 32\n").ok);
@@ -969,6 +978,30 @@ void testBatchMemorySizes() {
     }
 }
 
+void testDemoMemorySizes() {
+    const auto demo = parseConfig(
+        "max-overall-mem 32768\nmem-per-frame 32\n"
+        "min-mem-per-proc 8\nmax-mem-per-proc 8\n"
+        "min-ins 1\nmax-ins 1\n");
+    CHECK(demo.ok);
+
+    SchedulerCore core(demo.config, 9);
+    std::string error;
+    CHECK(core.createProcess("small", 8, error));
+    CHECK(core.createProcessWithProgram("custom", 8, "DECLARE x 42; PRINT(x)", error));
+    core.startBatch();
+    core.tickOnce();
+    core.stopBatch();
+    core.tickOnce();
+
+    const SystemSnapshot snapshot = core.snapshot();
+    CHECK_EQ(snapshot.memory.frameSize, static_cast<uint64_t>(32));
+    CHECK_EQ(snapshot.finished.size(), static_cast<size_t>(3));
+    for (const FinishedProcessInfo& process : snapshot.finished) {
+        CHECK_EQ(process.memorySize, static_cast<uint64_t>(8));
+    }
+}
+
 void testDelay() {
     Config cfg = baseSchedulerConfig();
     cfg.delayPerExec = 2;
@@ -1313,6 +1346,7 @@ int main() {
     testBatchGeneration();
     testBatchSkipsExistingNames();
     testBatchMemorySizes();
+    testDemoMemorySizes();
     testDelay();
     testSchedulerSleep();
     testFinalSleep();

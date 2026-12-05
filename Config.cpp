@@ -7,9 +7,9 @@
 namespace {
 
 constexpr uint64_t kMaxU32Inc = 4294967296ULL; // 2^32
-constexpr uint64_t kMinProcessMem = 64;        // 2^6
-constexpr uint64_t kMaxProcessMem = 65536;     // 2^16
+constexpr uint64_t kMinOverallMem = 64;       // 2^6
 constexpr uint64_t kMaxOverallMem = 65536;     // 2^16, per the MO2 spec
+constexpr uint64_t kMinFrameSize = 8;
 
 std::string stripQuotes(const std::string& value) {
     if (value.size() >= 2 && value.front() == '"' && value.back() == '"') {
@@ -96,7 +96,7 @@ bool parseField(const std::string& key, const std::string& value,
 
     if (key == "max-overall-mem") {
         uint64_t parsed = 0;
-        if (parseMemoryValue(key, value, kMinProcessMem, kMaxOverallMem,
+        if (parseMemoryValue(key, value, kMinOverallMem, kMaxOverallMem,
                              parsed, errors)) {
             if (!util::isPowerOfTwo(parsed)) {
                 errors.push_back("max-overall-mem: must be a power of 2 (got " + value + ")");
@@ -109,7 +109,7 @@ bool parseField(const std::string& key, const std::string& value,
 
     if (key == "mem-per-frame") {
         uint64_t parsed = 0;
-        if (parseMemoryValue(key, value, kMinProcessMem, kMaxProcessMem,
+        if (parseMemoryValue(key, value, kMinFrameSize, kMaxOverallMem,
                              parsed, errors)) {
             if (!util::isPowerOfTwo(parsed)) {
                 errors.push_back("mem-per-frame: must be a power of 2 (got " + value + ")");
@@ -122,7 +122,7 @@ bool parseField(const std::string& key, const std::string& value,
 
     if (key == "min-mem-per-proc" || key == "max-mem-per-proc") {
         uint64_t parsed = 0;
-        if (parseMemoryValue(key, value, kMinProcessMem, kMaxProcessMem,
+        if (parseMemoryValue(key, value, Config::kMinProcessMem, Config::kMaxProcessMem,
                              parsed, errors)) {
             if (!util::isPowerOfTwo(parsed)) {
                 errors.push_back(key + ": must be a power of 2 (got " + value + ")");
@@ -139,6 +139,10 @@ bool parseField(const std::string& key, const std::string& value,
 }
 
 } // namespace
+
+bool Config::isValidProcessMemorySize(uint64_t size) {
+    return size >= kMinProcessMem && size <= kMaxProcessMem && util::isPowerOfTwo(size);
+}
 
 ConfigLoadResult Config::loadFromFile(const std::string& path) {
     std::ifstream file(path);

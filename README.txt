@@ -116,7 +116,7 @@ with a warning.
       attaches to it. The program is randomly generated with between
       min-ins and max-ins instructions. Names must be unique.
 
-      The memory size must be a power of two in [64, 65536]. If it is
+      The memory size must be a power of two in [8, 65536]. If it is
       not, the program prints exactly:
 
         invalid memory allocation
@@ -209,19 +209,19 @@ case-insensitive.
                                                    instruction
   max-overall-mem      64 - 65536       16384    Physical memory, bytes;
                                                    power of two
-  mem-per-frame        64 - 65536       64       Frame size, bytes;
+  mem-per-frame         8 - 65536       64       Frame size, bytes;
                                                    power of two
-  min-mem-per-proc     64 - 65536       64       Minimum dummy-process
+  min-mem-per-proc      8 - 65536       64       Minimum dummy-process
                                                    memory, bytes; power
                                                    of two
-  max-mem-per-proc     64 - 65536       256      Maximum dummy-process
+  max-mem-per-proc      8 - 65536       256      Maximum dummy-process
                                                    memory, bytes; power
                                                    of two
 
 "delays-per-exec" is accepted as a spelling variant of "delay-per-exec".
 min-ins must be <= max-ins, min-mem-per-proc must be <= max-mem-per-proc,
-and mem-per-frame must not exceed max-overall-mem. All four memory
-parameters must be powers of two in [64, 65536].
+and mem-per-frame must not exceed max-overall-mem. Each memory setting
+must be a power of two within its listed range.
 
 Sample config.txt:
 

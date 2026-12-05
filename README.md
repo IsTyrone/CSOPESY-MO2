@@ -38,7 +38,7 @@ Launch the emulator from the folder containing [`config.txt`](config.txt). At th
 | `help` | Lists available commands. |
 | `exit` | Stops the scheduler and exits the emulator from the root prompt. |
 
-Both process creation commands require a unique name and a power-of-two memory size from 64 through 65,536 bytes. An invalid size prints `invalid memory allocation`. An invalid custom instruction or instruction count prints `invalid command`. Use `\"` for quotes inside a custom instruction string.
+Both process creation commands require a unique name and a power-of-two memory size from 8 through 65,536 bytes. An invalid size prints `invalid memory allocation`. An invalid custom instruction or instruction count prints `invalid command`. Use `\"` for quotes inside a custom instruction string.
 
 Inside a process screen, `process-smi` refreshes the logs and instruction progress without clearing prior output. After completion, it displays `Finished!`. Enter `exit` to return to the root prompt.
 
@@ -56,9 +56,9 @@ Inside a process screen, `process-smi` refreshes the logs and instruction progre
 | `max-ins` | 1–2³² | 2,000 | Maximum instructions per generated process |
 | `delay-per-exec` | 0–2³² | 0 | Busy-wait cycles after an instruction |
 | `max-overall-mem` | 64–65,536 bytes | 16,384 | Total physical memory |
-| `mem-per-frame` | 64–65,536 bytes | 64 | Size of a physical frame and virtual page |
-| `min-mem-per-proc` | 64–65,536 bytes | 64 | Minimum virtual memory for a batch process |
-| `max-mem-per-proc` | 64–65,536 bytes | 256 | Maximum virtual memory for a batch process |
+| `mem-per-frame` | 8–65,536 bytes | 64 | Size of a physical frame and virtual page |
+| `min-mem-per-proc` | 8–65,536 bytes | 64 | Minimum virtual memory for a batch process |
+| `max-mem-per-proc` | 8–65,536 bytes | 256 | Maximum virtual memory for a batch process |
 
 The four memory settings must be powers of two. The minimum in each pair must be at most its maximum, and `mem-per-frame` must be at most `max-overall-mem`. `delays-per-exec` is accepted as an alias for `delay-per-exec`.
 

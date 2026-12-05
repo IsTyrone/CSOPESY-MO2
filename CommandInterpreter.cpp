@@ -19,8 +19,7 @@ void splitCommand(const std::string& line, std::string& command, std::string& ar
 }
 
 bool parseMemorySize(const std::string& text, uint64_t& size) {
-    if (!util::parseU64(text, size)) return false;
-    return size >= 64 && size <= 65536 && util::isPowerOfTwo(size);
+    return util::parseU64(text, size) && Config::isValidProcessMemorySize(size);
 }
 
 void stripOuterQuotes(std::string& text) {
@@ -271,7 +270,7 @@ void CommandInterpreter::handleScreen(const std::string& rawArguments) {
         } else {
             instructions = rest;
         }
-        if (!parseMemorySize(std::to_string(memorySize), memorySize)) {
+        if (!Config::isValidProcessMemorySize(memorySize)) {
             std::cout << "invalid memory allocation\n";
             return;
         }

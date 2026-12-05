@@ -8,6 +8,9 @@
 struct ConfigLoadResult;
 
 struct Config {
+    static constexpr uint64_t kMinProcessMem = 8;
+    static constexpr uint64_t kMaxProcessMem = 65536;
+
     int      numCpu           = 4;
     std::string scheduler     = "rr";
     uint64_t quantumCycles    = 5;
@@ -24,6 +27,7 @@ struct Config {
 
     static ConfigLoadResult loadFromFile(const std::string& path);
     static ConfigLoadResult parse(std::istream& in);
+    static bool isValidProcessMemorySize(uint64_t size);
 
     std::vector<std::string> summary() const;
 };

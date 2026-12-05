@@ -9,10 +9,6 @@
 
 namespace {
 
-bool validProcessMemory(uint64_t size) {
-    return size >= 64 && size <= 65536 && util::isPowerOfTwo(size);
-}
-
 // Finished processes keep their logs for report-util/screen -ls. Bound how
 // many are retained so a long batch run cannot grow without limit.
 constexpr size_t kMaxFinishedHistory = 1000;
@@ -191,7 +187,7 @@ bool SchedulerCore::createProcess(const std::string& rawName,
         error = "Process '" + name + "' already exists.";
         return false;
     }
-    if (!validProcessMemory(memorySize)) {
+    if (!Config::isValidProcessMemorySize(memorySize)) {
         error = "invalid memory allocation";
         return false;
     }
@@ -221,7 +217,7 @@ bool SchedulerCore::createProcessWithProgram(const std::string& rawName,
         error = "Process '" + name + "' already exists.";
         return false;
     }
-    if (!validProcessMemory(memorySize)) {
+    if (!Config::isValidProcessMemorySize(memorySize)) {
         error = "invalid memory allocation";
         return false;
     }
@@ -262,7 +258,7 @@ bool SchedulerCore::addProcessLocked(const std::string& name, Program program,
         error = "Program has no instructions.";
         return false;
     }
-    if (!validProcessMemory(memorySize)) {
+    if (!Config::isValidProcessMemorySize(memorySize)) {
         error = "invalid memory allocation";
         return false;
     }
